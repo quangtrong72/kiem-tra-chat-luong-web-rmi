@@ -1,0 +1,1170 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Distributed Uptime &amp; SEO Checker — RMI Dashboard</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'system-ui', '-apple-system', 'Segoe UI', 'Roboto', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace']
+                    }
+                }
+            }
+        };
+    </script>
+    <style>
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: #0f172a; }
+        ::-webkit-scrollbar-thumb { background: #334155; border-radius: 9999px; }
+        ::-webkit-scrollbar-thumb:hover { background: #475569; }
+        @keyframes rowFlash {
+            0% { background-color: rgba(59, 130, 246, 0.22); }
+            100% { background-color: transparent; }
+        }
+        .row-new { animation: rowFlash 1.2s ease-out; }
+    </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen antialiased selection:bg-blue-500/30">
+
+    <!-- ==================== 1. HEADER & ONLINE RMI WORKERS BAR ==================== -->
+    <header class="border-b border-slate-800/80 bg-slate-900/85 backdrop-blur sticky top-0 z-30">
+        <div class="max-w-[1680px] mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex flex-wrap items-center justify-between gap-4">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-500 to-cyan-400 flex items-center justify-center shadow-lg shadow-blue-500/20">
+                    <svg class="w-6 h-6 text-slate-950" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 13.5l10.5-11.25L12 10.5h8.25L9.75 21.75 12 13.5H3.75z"/>
+                    </svg>
+                </div>
+                <div>
+                    <h1 class="text-lg font-bold tracking-tight text-white">Distributed Uptime &amp; SEO Checker</h1>
+                    <p class="text-xs text-slate-400">Java RMI &bull; Callback Failover &bull; SSE Real-time &bull; PostgreSQL &bull; Discord Alerts</p>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-2.5 text-xs flex-wrap">
+                <!-- SSE Status Pill -->
+                <div id="sseBadge" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-800 border border-slate-700 text-slate-300 font-medium">
+                    <span id="sseDot" class="h-2 w-2 rounded-full bg-amber-400 animate-pulse"></span>
+                    <span id="sseText">SSE: Đang kết nối...</span>
+                </div>
+
+                <!-- Worker Count Pill -->
+                <div id="workerCountBadge" class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-800 border border-slate-700 text-slate-300 font-medium">
+                    <span class="relative flex h-2.5 w-2.5">
+                        <span id="workerHeaderPing" class="animate-ping absolute inline-flex h-full w-full rounded-full bg-slate-500 opacity-75"></span>
+                        <span id="workerHeaderDot" class="relative inline-flex rounded-full h-2.5 w-2.5 bg-slate-500"></span>
+                    </span>
+                    <span id="workerCountText">0 Worker online</span>
+                </div>
+                <span id="lastSyncText" class="text-slate-500 hidden md:inline">Đang đồng bộ...</span>
+            </div>
+        </div>
+
+        <!-- Online RMI Workers Bar -->
+        <div class="border-t border-slate-800/70 bg-slate-900/50">
+            <div class="max-w-[1680px] mx-auto px-4 sm:px-6 lg:px-8 py-3">
+                <div class="flex items-center justify-between mb-2">
+                    <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                        Online RMI Workers &amp; Telemetry (CPU / RAM &bull; cập nhật mỗi 3 giây)
+                    </span>
+                </div>
+                <div id="workersBar" class="flex flex-wrap gap-3">
+                    <!-- Populated dynamically -->
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- ==================== MAIN CONTENT (2 COLUMNS) ==================== -->
+    <main class="max-w-[1680px] mx-auto px-4 sm:px-6 lg:px-8 py-6">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+            <!-- ==================== 2. LEFT COLUMN: CREATE JOB & HISTORY ==================== -->
+            <section class="lg:col-span-4 xl:col-span-3 space-y-6">
+                <!-- Create Scan Job Card -->
+                <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl shadow-black/20">
+                    <div class="flex items-center gap-2.5 mb-4">
+                        <div class="w-8 h-8 rounded-lg bg-blue-500/15 text-blue-400 flex items-center justify-center">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15"/>
+                            </svg>
+                        </div>
+                        <h2 class="text-base font-semibold text-white">Tạo Chiến Dịch Quét</h2>
+                    </div>
+
+                    <form id="createJobForm" class="space-y-4">
+                        <div>
+                            <label for="jobName" class="block text-xs font-medium text-slate-300 mb-1.5">
+                                Tên chiến dịch
+                            </label>
+                            <input
+                                id="jobName"
+                                type="text"
+                                maxlength="150"
+                                placeholder="VD: Kiểm tra Uptime & SEO định kỳ"
+                                value="Kiểm tra Uptime & SEO mẫu"
+                                class="w-full rounded-xl bg-slate-950 border border-slate-700/80 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition"
+                            />
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-medium text-slate-300 mb-1.5">Chế độ phân phối RMI</label>
+                            <div class="grid grid-cols-2 gap-2.5">
+                                <label class="cursor-pointer">
+                                    <input type="radio" name="scanMode" value="LOAD_BALANCE" checked class="peer sr-only" />
+                                    <div class="rounded-xl border border-slate-700/80 bg-slate-950 p-3 peer-checked:border-blue-500 peer-checked:bg-blue-500/10 transition">
+                                        <div class="text-xs font-semibold text-white">LOAD_BALANCE</div>
+                                        <div class="text-[11px] text-slate-400 mt-0.5">Chia tải song song</div>
+                                    </div>
+                                </label>
+                                <label class="cursor-pointer">
+                                    <input type="radio" name="scanMode" value="MULTI_REGION" class="peer sr-only" />
+                                    <div class="rounded-xl border border-slate-700/80 bg-slate-950 p-3 peer-checked:border-cyan-500 peer-checked:bg-cyan-500/10 transition">
+                                        <div class="text-xs font-semibold text-white">MULTI_REGION</div>
+                                        <div class="text-[11px] text-slate-400 mt-0.5">Kiểm tra đa điểm</div>
+                                    </div>
+                                </label>
+                            </div>
+                        </div>
+
+                        <div>
+                            <div class="flex items-center justify-between mb-1.5">
+                                <label for="urlsText" class="text-xs font-medium text-slate-300">
+                                    Danh sách URL (mỗi dòng 1 URL)
+                                </label>
+                                <span id="urlLineCount" class="text-[11px] text-slate-400 font-mono">6 URLs</span>
+                            </div>
+                            <textarea
+                                id="urlsText"
+                                rows="6"
+                                spellcheck="false"
+                                class="w-full rounded-xl bg-slate-950 border border-slate-700/80 px-3.5 py-2.5 text-xs font-mono text-slate-200 leading-relaxed focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition"
+                            >https://google.com
+https://github.com
+https://vnexpress.net
+https://vku.udn.vn
+https://httpstat.us/404
+https://expired.badssl.com</textarea>
+                        </div>
+
+                        <div id="formAlert" class="hidden rounded-xl px-3.5 py-2.5 text-xs border"></div>
+
+                        <button
+                            id="submitJobBtn"
+                            type="submit"
+                            class="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-500 active:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold text-sm px-4 py-2.5 shadow-lg shadow-blue-600/25 transition"
+                        >
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M5.25 5.653c0-.856.917-1.398 1.667-.986l11.54 6.348a1.125 1.125 0 010 1.971l-11.54 6.347a1.125 1.125 0 01-1.667-.985V5.653z"/>
+                            </svg>
+                            <span>Bắt đầu quét qua RMI</span>
+                        </button>
+                    </form>
+                </div>
+
+                <!-- Job History Card -->
+                <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl shadow-black/20">
+                    <div class="flex items-center justify-between mb-3.5">
+                        <div class="flex items-center gap-2.5">
+                            <div class="w-8 h-8 rounded-lg bg-slate-800 text-slate-300 flex items-center justify-center">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                                </svg>
+                            </div>
+                            <h2 class="text-base font-semibold text-white">Lịch Sử Chiến Dịch</h2>
+                        </div>
+                        <button
+                            id="refreshJobsBtn"
+                            type="button"
+                            class="text-xs text-slate-400 hover:text-blue-400 transition"
+                        >
+                            Làm mới
+                        </button>
+                    </div>
+
+                    <div id="jobsList" class="space-y-2 max-h-[420px] overflow-y-auto pr-1">
+                        <div class="text-xs text-slate-500 text-center py-6">Đang tải danh sách Job...</div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ==================== 3. RIGHT COLUMN: CHARTS & REAL-TIME RESULTS ==================== -->
+            <section class="lg:col-span-8 xl:col-span-9 space-y-6">
+                <div class="bg-slate-900 border border-slate-800 rounded-2xl shadow-xl shadow-black/20 overflow-hidden">
+                    <!-- Job Header, Action Buttons & Progress -->
+                    <div class="p-5 border-b border-slate-800 space-y-4">
+                        <div class="flex flex-wrap items-start justify-between gap-4">
+                            <div class="min-w-0">
+                                <div class="flex items-center gap-2.5 flex-wrap">
+                                    <h2 id="activeJobTitle" class="text-lg font-bold text-white">Chưa chọn chiến dịch</h2>
+                                    <span id="activeJobModeBadge" class="hidden text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700"></span>
+                                    <span id="activeJobStatusBadge" class="hidden"></span>
+                                </div>
+                                <p id="activeJobMeta" class="text-xs text-slate-400 mt-1">
+                                    Tạo chiến dịch mới hoặc chọn một Job từ cột Lịch sử bên trái để xem kết quả thời gian thực.
+                                </p>
+                            </div>
+
+                            <!-- Action Buttons: Cancel & Export CSV -->
+                            <div id="jobActionButtons" class="hidden flex items-center gap-2.5 flex-wrap">
+                                <button
+                                    id="cancelJobBtn"
+                                    type="button"
+                                    class="hidden inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-600/90 hover:bg-rose-500 text-white text-xs font-semibold shadow-sm shadow-rose-600/20 transition"
+                                >
+                                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
+                                    </svg>
+                                    <span>Hủy quét</span>
+                                </button>
+                                <button
+                                    id="exportCsvBtn"
+                                    type="button"
+                                    class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600/90 hover:bg-emerald-500 text-white text-xs font-semibold shadow-sm shadow-emerald-600/20 transition"
+                                >
+                                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3"/>
+                                    </svg>
+                                    <span>Xuất CSV</span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Quick Stats -->
+                        <div id="jobStats" class="hidden flex items-center gap-2 flex-wrap text-xs">
+                            <div class="px-3 py-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-300 font-medium">
+                                200 OK: <span id="statOk" class="font-bold">0</span>
+                            </div>
+                            <div class="px-3 py-1.5 rounded-lg bg-rose-500/10 border border-rose-500/20 text-rose-300 font-medium">
+                                Lỗi HTTP: <span id="statHttpErr" class="font-bold">0</span>
+                            </div>
+                            <div class="px-3 py-1.5 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-300 font-medium">
+                                SSL Lỗi: <span id="statSslErr" class="font-bold">0</span>
+                            </div>
+                            <div class="px-3 py-1.5 rounded-lg bg-blue-500/10 border border-blue-500/20 text-blue-300 font-medium">
+                                TB Latency: <span id="statAvgLatency" class="font-bold">-</span>
+                            </div>
+                            <div class="px-3 py-1.5 rounded-lg bg-violet-500/10 border border-violet-500/20 text-violet-300 font-medium">
+                                TB SEO: <span id="statAvgSeo" class="font-bold">-</span>
+                            </div>
+                        </div>
+
+                        <!-- Progress Bar -->
+                        <div id="progressContainer" class="hidden space-y-1.5">
+                            <div class="flex items-center justify-between text-xs">
+                                <span class="text-slate-300 font-medium">
+                                    Tiến độ quét:
+                                    <span id="progressText" class="font-mono text-white font-semibold">0 / 0</span>
+                                </span>
+                                <span id="progressPercent" class="font-mono text-blue-400 font-semibold">0%</span>
+                            </div>
+                            <div class="w-full h-2.5 bg-slate-950 rounded-full overflow-hidden border border-slate-800">
+                                <div
+                                    id="progressBarFill"
+                                    class="h-full rounded-full bg-gradient-to-r from-blue-500 to-cyan-400 transition-all duration-300"
+                                    style="width: 0%"
+                                ></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- ==================== CHARTS SECTION (Chart.js) ==================== -->
+                    <div id="chartsSection" class="hidden p-5 border-b border-slate-800 bg-slate-950/35">
+                        <div class="grid grid-cols-1 xl:grid-cols-12 gap-5">
+                            <!-- Bar Chart: Latency by URL & Node -->
+                            <div class="xl:col-span-8 bg-slate-900/90 border border-slate-800 rounded-xl p-4">
+                                <div class="flex items-center justify-between mb-3">
+                                    <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-300">
+                                        So sánh Latency (ms) giữa các Node theo URL
+                                    </h3>
+                                    <span class="text-[11px] text-slate-500">Real-time Bar Chart</span>
+                                </div>
+                                <div class="relative h-[230px]">
+                                    <canvas id="latencyBarChart"></canvas>
+                                </div>
+                            </div>
+
+                            <!-- Doughnut Chart: Status Ratio -->
+                            <div class="xl:col-span-4 bg-slate-900/90 border border-slate-800 rounded-xl p-4">
+                                <div class="flex items-center justify-between mb-3">
+                                    <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-300">
+                                        Tỷ lệ trạng thái
+                                    </h3>
+                                    <span class="text-[11px] text-slate-500">Doughnut Chart</span>
+                                </div>
+                                <div class="relative h-[230px] flex items-center justify-center">
+                                    <canvas id="statusDoughnutChart"></canvas>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- ==================== RESULTS TABLE ==================== -->
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left border-collapse">
+                            <thead>
+                                <tr class="border-b border-slate-800 bg-slate-950/60 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                                    <th class="py-3 px-4">URL</th>
+                                    <th class="py-3 px-4 whitespace-nowrap">IP / DNS</th>
+                                    <th class="py-3 px-4 whitespace-nowrap">Node thực hiện</th>
+                                    <th class="py-3 px-4 whitespace-nowrap">HTTP Status</th>
+                                    <th class="py-3 px-4 whitespace-nowrap">Latency (ms)</th>
+                                    <th class="py-3 px-4 whitespace-nowrap">SSL</th>
+                                    <th class="py-3 px-4 whitespace-nowrap">SEO Score</th>
+                                    <th class="py-3 px-4">SEO (Title &bull; Meta &bull; H1)</th>
+                                </tr>
+                            </thead>
+                            <tbody id="resultsTableBody" class="divide-y divide-slate-800/70 text-sm">
+                                <tr>
+                                    <td colspan="8" class="py-12 text-center text-slate-500 text-sm">
+                                        Chưa có dữ liệu kết quả.
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+
+        </div>
+    </main>
+
+    <!-- ==================== JAVASCRIPT (PURE FETCH + SSE + CHART.JS) ==================== -->
+    <script>
+        const state = {
+            workers: [],
+            jobs: [],
+            selectedJobId: null,
+            activeResults: [],
+            sse: null,
+            latencyChart: null,
+            statusChart: null
+        };
+
+        const NODE_COLORS = [
+            'rgba(56, 189, 248, 0.85)',  // cyan
+            'rgba(59, 130, 246, 0.85)',  // blue
+            'rgba(168, 85, 247, 0.85)',  // purple
+            'rgba(16, 185, 129, 0.85)',  // emerald
+            'rgba(245, 158, 11, 0.85)',  // amber
+            'rgba(244, 63, 94, 0.85)'    // rose
+        ];
+
+        // ---------- Utilities ----------
+        function escapeHtml(value) {
+            if (value === null || value === undefined) return '';
+            return String(value)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
+        function formatTime(isoOrMillis) {
+            if (!isoOrMillis) return '-';
+            const d = new Date(isoOrMillis);
+            if (Number.isNaN(d.getTime())) return String(isoOrMillis);
+            return d.toLocaleTimeString('vi-VN', { hour12: false }) + ' ' + d.toLocaleDateString('vi-VN');
+        }
+
+        function secondsAgo(millis) {
+            if (!millis) return '';
+            const diff = Math.max(0, Math.floor((Date.now() - millis) / 1000));
+            return diff <= 2 ? 'vừa xong' : `${diff}s trước`;
+        }
+
+        function shortUrlLabel(rawUrl) {
+            try {
+                const u = new URL(rawUrl);
+                const path = u.pathname && u.pathname !== '/' ? u.pathname : '';
+                const label = u.hostname + path;
+                return label.length > 26 ? label.slice(0, 24) + '…' : label;
+            } catch {
+                return rawUrl && rawUrl.length > 26 ? rawUrl.slice(0, 24) + '…' : (rawUrl || '');
+            }
+        }
+
+        function showAlert(message, type = 'error') {
+            const el = document.getElementById('formAlert');
+            el.textContent = message;
+            el.className = 'rounded-xl px-3.5 py-2.5 text-xs border ' + (
+                type === 'success'
+                    ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+                    : 'bg-rose-500/10 border-rose-500/30 text-rose-300'
+            );
+            el.classList.remove('hidden');
+            setTimeout(() => el.classList.add('hidden'), 5000);
+        }
+
+        function updateUrlLineCount() {
+            const text = document.getElementById('urlsText').value;
+            const count = text.split(/[\s,;]+/).map(s => s.trim()).filter(Boolean).length;
+            document.getElementById('urlLineCount').textContent = `${count} URL${count === 1 ? '' : 's'}`;
+        }
+
+        function classifyResultStatus(r) {
+            const isHttps = r.url && r.url.toLowerCase().startsWith('https://');
+            const errMsg = (r.errorMessage || '').toLowerCase();
+            const isSslErr = isHttps && !r.sslValid && (
+                r.httpStatus === 200 ||
+                errMsg.includes('ssl') ||
+                errMsg.includes('cert') ||
+                errMsg.includes('pkix') ||
+                errMsg.includes('handshake')
+            );
+            if (isSslErr) return 'SSL_ERR';
+            if (r.httpStatus === 200) return 'OK';
+            return 'HTTP_ERR';
+        }
+
+        // ---------- 1. Online RMI Workers + Telemetry + Kick ----------
+        async function fetchWorkers() {
+            try {
+                const res = await fetch('/api/workers');
+                if (!res.ok) throw new Error('HTTP ' + res.status);
+                state.workers = await res.json();
+                renderWorkers();
+                document.getElementById('lastSyncText').textContent =
+                    'Cập nhật lúc ' + new Date().toLocaleTimeString('vi-VN', { hour12: false });
+            } catch (err) {
+                console.error('Failed to fetch workers:', err);
+            }
+        }
+
+        async function kickWorker(workerId, nodeName) {
+            if (!confirm(`Bạn có chắc muốn ngắt kết nối Worker #${workerId} (${nodeName})?`)) {
+                return;
+            }
+            try {
+                const res = await fetch(`/api/workers/${workerId}/kick`, { method: 'POST' });
+                const data = await res.json();
+                if (!res.ok) {
+                    showAlert(data.message || 'Không thể ngắt kết nối Worker.', 'error');
+                } else {
+                    showAlert(data.message || `Đã kick Worker #${workerId}.`, 'success');
+                }
+                await fetchWorkers();
+            } catch (err) {
+                showAlert('Lỗi khi gửi lệnh Kick: ' + err.message, 'error');
+            }
+        }
+
+        function renderWorkers() {
+            const bar = document.getElementById('workersBar');
+            const countText = document.getElementById('workerCountText');
+            const dot = document.getElementById('workerHeaderDot');
+            const ping = document.getElementById('workerHeaderPing');
+            const count = state.workers.length;
+
+            countText.textContent = `${count} Worker online`;
+            if (count > 0) {
+                dot.className = 'relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-400';
+                ping.className = 'animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75';
+            } else {
+                dot.className = 'relative inline-flex rounded-full h-2.5 w-2.5 bg-amber-400';
+                ping.className = 'animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75';
+            }
+
+            if (count === 0) {
+                bar.innerHTML = `
+                    <div class="w-full flex items-center gap-3 px-4 py-3 rounded-xl border border-dashed border-slate-700 bg-slate-950/60 text-slate-400 text-xs">
+                        <span class="relative flex h-2.5 w-2.5 shrink-0">
+                            <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75"></span>
+                            <span class="relative inline-flex rounded-full h-2.5 w-2.5 bg-amber-500"></span>
+                        </span>
+                        <span>Chưa có Worker nào kết nối qua RMI. Hãy khởi chạy <code class="text-slate-200 font-mono">worker-client</code> và đăng nhập (VD: <code class="text-blue-300 font-mono">worker1 / 123456</code>).</span>
+                    </div>
+                `;
+                return;
+            }
+
+            bar.innerHTML = state.workers.map(w => {
+                const cpu = Math.max(0, Math.min(100, Number(w.cpuUsagePercent || 0)));
+                const usedRam = Number(w.usedRamMb || 0);
+                const maxRam = Number(w.maxRamMb || 0);
+                const ramPct = maxRam > 0 ? Math.max(0, Math.min(100, Math.round((usedRam / maxRam) * 100))) : 0;
+
+                const cpuBarColor = cpu >= 85 ? 'bg-rose-500' : (cpu >= 60 ? 'bg-amber-400' : 'bg-cyan-400');
+                const ramBarColor = ramPct >= 85 ? 'bg-rose-500' : (ramPct >= 65 ? 'bg-amber-400' : 'bg-emerald-400');
+
+                return `
+                    <div class="px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 hover:border-emerald-500/40 transition shadow-sm min-w-[270px] max-w-[320px] flex-1 sm:flex-initial">
+                        <div class="flex items-start justify-between gap-2">
+                            <div class="flex items-center gap-2.5 min-w-0">
+                                <span class="relative flex h-2.5 w-2.5 shrink-0">
+                                    <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                                    <span class="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
+                                </span>
+                                <div class="min-w-0">
+                                    <div class="flex items-center gap-1.5">
+                                        <span class="text-xs font-bold text-white truncate">${escapeHtml(w.nodeName)}</span>
+                                        <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-800 text-blue-300">#${escapeHtml(w.workerId)}</span>
+                                    </div>
+                                    <div class="text-[10px] text-slate-400 flex items-center gap-1.5 mt-0.5">
+                                        <span>${escapeHtml(w.region || 'N/A')}</span>
+                                        <span class="text-slate-600">&bull;</span>
+                                        <span class="font-mono text-slate-300">${escapeHtml(w.ip || '127.0.0.1')}</span>
+                                        <span class="text-slate-600">&bull;</span>
+                                        <span class="text-emerald-400/90">${secondsAgo(w.lastHeartbeat)}</span>
+                                    </div>
+                                </div>
+                            </div>
+                            <button
+                                type="button"
+                                onclick="kickWorker(${w.workerId}, '${escapeHtml(w.nodeName).replace(/'/g, "\\'")}')"
+                                class="shrink-0 px-2 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-600 text-rose-300 hover:text-white border border-rose-500/30 text-[10px] font-semibold transition"
+                                title="Ngắt kết nối Worker này từ xa"
+                            >
+                                Kick
+                            </button>
+                        </div>
+
+                        <!-- Telemetry Bars: CPU & RAM -->
+                        <div class="mt-2.5 pt-2 border-t border-slate-800/80 grid grid-cols-2 gap-2.5">
+                            <div>
+                                <div class="flex items-center justify-between text-[10px] mb-1">
+                                    <span class="text-slate-400">CPU</span>
+                                    <span class="font-mono text-slate-200">${cpu.toFixed(1)}%</span>
+                                </div>
+                                <div class="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                                    <div class="h-full rounded-full ${cpuBarColor} transition-all duration-500" style="width: ${cpu}%"></div>
+                                </div>
+                            </div>
+                            <div>
+                                <div class="flex items-center justify-between text-[10px] mb-1">
+                                    <span class="text-slate-400">RAM</span>
+                                    <span class="font-mono text-slate-200">${usedRam}${maxRam > 0 ? '/' + maxRam : ''} MB</span>
+                                </div>
+                                <div class="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                                    <div class="h-full rounded-full ${ramBarColor} transition-all duration-500" style="width: ${ramPct}%"></div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        // ---------- 2. SSE Real-time Stream (/api/stream) ----------
+        function initSseStream() {
+            if (state.sse) {
+                state.sse.close();
+            }
+            const sseDot = document.getElementById('sseDot');
+            const sseText = document.getElementById('sseText');
+
+            const es = new EventSource('/api/stream');
+            state.sse = es;
+
+            es.addEventListener('connected', () => {
+                sseDot.className = 'h-2 w-2 rounded-full bg-emerald-400';
+                sseText.textContent = 'SSE: Live';
+            });
+
+            es.addEventListener('url-result', (event) => {
+                try {
+                    const payload = JSON.parse(event.data);
+                    const updatedJob = payload.job;
+                    const newResult = payload.result;
+
+                    if (updatedJob) {
+                        upsertJobInState(updatedJob);
+                        renderJobsList();
+                    }
+
+                    if (updatedJob && updatedJob.id === state.selectedJobId) {
+                        renderActiveJobHeader(updatedJob);
+                        if (newResult) {
+                            const exists = state.activeResults.some(r => r.id === newResult.id);
+                            if (!exists) {
+                                state.activeResults.push(newResult);
+                                appendSingleResultRow(newResult);
+                                updateStatsAndCharts();
+                            }
+                        }
+                    }
+                } catch (err) {
+                    console.error('SSE url-result parse error:', err);
+                }
+            });
+
+            es.addEventListener('job-cancelled', (event) => {
+                try {
+                    const payload = JSON.parse(event.data);
+                    if (payload.job) {
+                        upsertJobInState(payload.job);
+                        renderJobsList();
+                        if (payload.job.id === state.selectedJobId) {
+                            renderActiveJobHeader(payload.job);
+                        }
+                    }
+                } catch (err) {
+                    console.error('SSE job-cancelled parse error:', err);
+                }
+            });
+
+            es.onerror = () => {
+                sseDot.className = 'h-2 w-2 rounded-full bg-amber-400 animate-pulse';
+                sseText.textContent = 'SSE: Đang kết nối lại...';
+            };
+        }
+
+        function upsertJobInState(job) {
+            const idx = state.jobs.findIndex(j => j.id === job.id);
+            if (idx >= 0) {
+                state.jobs[idx] = job;
+            } else {
+                state.jobs.unshift(job);
+            }
+        }
+
+        // ---------- 3. Jobs List, Create, Cancel & Export ----------
+        async function fetchJobs(autoSelectFirst = false) {
+            try {
+                const res = await fetch('/api/jobs');
+                if (!res.ok) throw new Error('HTTP ' + res.status);
+                state.jobs = await res.json();
+
+                if (autoSelectFirst && !state.selectedJobId && state.jobs.length > 0) {
+                    selectJob(state.jobs[0].id);
+                } else {
+                    renderJobsList();
+                    if (state.selectedJobId) {
+                        const active = state.jobs.find(j => j.id === state.selectedJobId);
+                        if (active) renderActiveJobHeader(active);
+                    }
+                }
+            } catch (err) {
+                console.error('Failed to fetch jobs:', err);
+            }
+        }
+
+        function statusBadgeHtml(status) {
+            switch (status) {
+                case 'COMPLETED':
+                    return '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">COMPLETED</span>';
+                case 'RUNNING':
+                    return '<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-blue-500/15 text-blue-300 border border-blue-500/30"><span class="w-1.5 h-1.5 rounded-full bg-blue-400 animate-pulse"></span>RUNNING</span>';
+                case 'CANCELLED':
+                    return '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/30">CANCELLED</span>';
+                case 'FAILED':
+                    return '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-500/15 text-rose-300 border border-rose-500/30">FAILED</span>';
+                default:
+                    return `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-800 text-slate-300">${escapeHtml(status || 'UNKNOWN')}</span>`;
+            }
+        }
+
+        function renderJobsList() {
+            const container = document.getElementById('jobsList');
+            if (state.jobs.length === 0) {
+                container.innerHTML = '<div class="text-xs text-slate-500 text-center py-6">Chưa có chiến dịch nào được tạo.</div>';
+                return;
+            }
+
+            container.innerHTML = state.jobs.map(job => {
+                const isSelected = job.id === state.selectedJobId;
+                const total = job.totalUrls || 0;
+                const completed = job.completedUrls || 0;
+                return `
+                    <button
+                        type="button"
+                        onclick="selectJob(${job.id})"
+                        class="w-full text-left p-3 rounded-xl border transition ${
+                            isSelected
+                                ? 'bg-blue-500/10 border-blue-500/60 shadow-sm shadow-blue-500/10'
+                                : 'bg-slate-950/70 border-slate-800 hover:border-slate-700 hover:bg-slate-950'
+                        }"
+                    >
+                        <div class="flex items-start justify-between gap-2">
+                            <div class="text-xs font-semibold text-white truncate">
+                                #${job.id} &mdash; ${escapeHtml(job.jobName || 'Untitled Job')}
+                            </div>
+                            ${statusBadgeHtml(job.status)}
+                        </div>
+                        <div class="mt-2 flex items-center justify-between text-[11px] text-slate-400">
+                            <span class="font-mono text-slate-300">${escapeHtml(job.scanMode)}</span>
+                            <span class="font-mono">${completed}/${total} URLs</span>
+                        </div>
+                        <div class="mt-1 text-[10px] text-slate-500">${formatTime(job.createdAt)}</div>
+                    </button>
+                `;
+            }).join('');
+        }
+
+        async function handleCreateJob(event) {
+            event.preventDefault();
+            const btn = document.getElementById('submitJobBtn');
+            const jobName = document.getElementById('jobName').value.trim();
+            const scanMode = document.querySelector('input[name="scanMode"]:checked').value;
+            const urlsText = document.getElementById('urlsText').value.trim();
+
+            if (!urlsText) {
+                showAlert('Vui lòng nhập ít nhất 1 URL để quét.', 'error');
+                return;
+            }
+
+            btn.disabled = true;
+            btn.querySelector('span').textContent = 'Đang gửi qua RMI...';
+
+            try {
+                const res = await fetch('/api/jobs', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ jobName, scanMode, urlsText })
+                });
+                const data = await res.json();
+                if (!res.ok) {
+                    showAlert(data.error || 'Không thể tạo chiến dịch quét.', 'error');
+                    return;
+                }
+
+                if (data.status === 'FAILED') {
+                    showAlert('Đã tạo Job #' + data.id + ' nhưng không có Worker online để thực thi.', 'error');
+                } else {
+                    showAlert('Đã phát Job #' + data.id + ' tới các RMI Worker!', 'success');
+                }
+
+                upsertJobInState(data);
+                selectJob(data.id);
+            } catch (err) {
+                showAlert('Lỗi kết nối tới server: ' + err.message, 'error');
+            } finally {
+                btn.disabled = false;
+                btn.querySelector('span').textContent = 'Bắt đầu quét qua RMI';
+            }
+        }
+
+        async function handleCancelActiveJob() {
+            if (!state.selectedJobId) return;
+            const jobId = state.selectedJobId;
+            try {
+                const res = await fetch(`/api/jobs/${jobId}/cancel`, { method: 'POST' });
+                const data = await res.json();
+                if (!res.ok) {
+                    showAlert(data.error || 'Không thể hủy chiến dịch.', 'error');
+                    return;
+                }
+                upsertJobInState(data);
+                renderJobsList();
+                renderActiveJobHeader(data);
+                showAlert(`Đã gửi lệnh hủy Job #${jobId} tới các Worker.`, 'success');
+            } catch (err) {
+                showAlert('Lỗi khi hủy Job: ' + err.message, 'error');
+            }
+        }
+
+        function handleExportActiveJobCsv() {
+            if (!state.selectedJobId) return;
+            window.location.href = `/api/jobs/${state.selectedJobId}/export`;
+        }
+
+        // ---------- 4. Active Job, Charts & Results Table ----------
+        function selectJob(jobId) {
+            state.selectedJobId = jobId;
+            renderJobsList();
+
+            const job = state.jobs.find(j => j.id === jobId);
+            if (job) {
+                renderActiveJobHeader(job);
+            }
+            fetchJobResults(jobId);
+        }
+
+        function renderActiveJobHeader(job) {
+            document.getElementById('activeJobTitle').textContent = `#${job.id} — ${job.jobName || 'Untitled Job'}`;
+
+            const modeBadge = document.getElementById('activeJobModeBadge');
+            modeBadge.textContent = job.scanMode;
+            modeBadge.classList.remove('hidden');
+
+            const statusBadge = document.getElementById('activeJobStatusBadge');
+            statusBadge.outerHTML = `<span id="activeJobStatusBadge">${statusBadgeHtml(job.status)}</span>`;
+
+            document.getElementById('activeJobMeta').textContent =
+                `Tạo lúc: ${formatTime(job.createdAt)}` +
+                (job.status === 'RUNNING' ? ' • Nhận kết quả trực tiếp qua SSE Real-time' : '');
+
+            // Action buttons
+            document.getElementById('jobActionButtons').classList.remove('hidden');
+            const cancelBtn = document.getElementById('cancelJobBtn');
+            if (job.status === 'RUNNING') {
+                cancelBtn.classList.remove('hidden');
+            } else {
+                cancelBtn.classList.add('hidden');
+            }
+
+            // Progress bar
+            const total = job.totalUrls || 0;
+            const completed = job.completedUrls || 0;
+            const pct = total > 0 ? Math.min(100, Math.round((completed / total) * 100)) : 0;
+
+            document.getElementById('progressContainer').classList.remove('hidden');
+            document.getElementById('progressText').textContent = `${completed} / ${total}`;
+            document.getElementById('progressPercent').textContent = `${pct}%`;
+
+            const fill = document.getElementById('progressBarFill');
+            fill.style.width = `${pct}%`;
+            if (job.status === 'COMPLETED') {
+                fill.className = 'h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-400 transition-all duration-300';
+            } else if (job.status === 'CANCELLED') {
+                fill.className = 'h-full rounded-full bg-gradient-to-r from-amber-500 to-yellow-400 transition-all duration-300';
+            } else if (job.status === 'FAILED') {
+                fill.className = 'h-full rounded-full bg-gradient-to-r from-rose-600 to-rose-400 transition-all duration-300';
+            } else {
+                fill.className = 'h-full rounded-full bg-gradient-to-r from-blue-500 to-cyan-400 transition-all duration-300';
+            }
+        }
+
+        async function fetchJobResults(jobId) {
+            try {
+                const res = await fetch(`/api/jobs/${jobId}/results`);
+                if (!res.ok) throw new Error('HTTP ' + res.status);
+                const results = await res.json();
+                if (state.selectedJobId !== jobId) return;
+                state.activeResults = results;
+                renderFullResultsTable();
+                updateStatsAndCharts();
+            } catch (err) {
+                console.error('Failed to fetch results:', err);
+            }
+        }
+
+        function renderHttpStatusBadge(r) {
+            const code = r.httpStatus;
+            if (code >= 200 && code < 300) {
+                return `<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-mono font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">${code} OK</span>`;
+            }
+            if (code >= 300 && code < 400) {
+                return `<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-mono font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/30">${code}</span>`;
+            }
+            if (code >= 400) {
+                return `<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-mono font-semibold bg-rose-500/15 text-rose-300 border border-rose-500/30">${code}</span>`;
+            }
+            return `<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-mono font-semibold bg-rose-500/15 text-rose-300 border border-rose-500/30">ERROR</span>`;
+        }
+
+        function renderLatency(ms) {
+            if (ms === null || ms === undefined || ms < 0) {
+                return '<span class="text-slate-500 font-mono">-</span>';
+            }
+            let color = 'text-emerald-300';
+            if (ms >= 1500) color = 'text-rose-300';
+            else if (ms >= 500) color = 'text-amber-300';
+            return `<span class="font-mono font-medium ${color}">${ms} ms</span>`;
+        }
+
+        function renderSslBadge(r) {
+            const isHttps = r.url && r.url.toLowerCase().startsWith('https://');
+            if (!isHttps && !r.sslValid && (!r.sslDaysRemaining || r.sslDaysRemaining === 0)) {
+                return '<span class="text-xs text-slate-500">HTTP (No SSL)</span>';
+            }
+            if (r.sslValid) {
+                const days = r.sslDaysRemaining ?? 0;
+                const warn = days < 15;
+                return `
+                    <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium ${
+                        warn
+                            ? 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
+                            : 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+                    }">
+                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75m-3-7.036A11.959 11.959 0 013.598 6 11.99 11.99 0 003 9.749c0 5.592 3.824 10.29 9 11.623 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.571-.598-3.751h-.152c-3.196 0-6.1-1.248-8.25-3.285z"/>
+                        </svg>
+                        <span>Hợp lệ (${days}d)</span>
+                    </span>
+                `;
+            }
+            const daysText = (r.sslDaysRemaining !== null && r.sslDaysRemaining !== undefined && r.sslDaysRemaining < 0)
+                ? ` (-${Math.abs(r.sslDaysRemaining)}d)`
+                : '';
+            return `
+                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-rose-500/15 text-rose-300 border border-rose-500/30">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m0 3.75h.007M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                    </svg>
+                    <span>Lỗi SSL${daysText}</span>
+                </span>
+            `;
+        }
+
+        function renderSeoScoreBadge(r) {
+            const score = r.seoScore ?? 0;
+            const grade = (r.seoGrade || (score >= 85 ? 'A' : score >= 70 ? 'B' : score >= 50 ? 'C' : 'F')).toUpperCase();
+            let gradeClass = 'bg-rose-500/15 text-rose-300 border-rose-500/30';
+            if (grade === 'A') gradeClass = 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30';
+            else if (grade === 'B') gradeClass = 'bg-blue-500/15 text-blue-300 border-blue-500/30';
+            else if (grade === 'C') gradeClass = 'bg-amber-500/15 text-amber-300 border-amber-500/30';
+
+            return `
+                <div class="inline-flex items-center gap-1.5">
+                    <span class="font-mono text-xs font-semibold text-slate-200">${score}</span>
+                    <span class="inline-flex items-center justify-center w-6 h-6 rounded-lg border text-xs font-bold ${gradeClass}">
+                        ${escapeHtml(grade)}
+                    </span>
+                </div>
+            `;
+        }
+
+        function renderSeoCell(r) {
+            const title = r.seoTitle ? escapeHtml(r.seoTitle) : '<span class="text-slate-500 italic">Không có Title</span>';
+            const metaIcon = r.hasMetaDescription
+                ? `<span class="inline-flex items-center gap-1 text-emerald-400" title="Có thẻ Meta Description">
+                       <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5"/></svg>
+                       <span>Meta</span>
+                   </span>`
+                : `<span class="inline-flex items-center gap-1 text-rose-400" title="Thiếu thẻ Meta Description">
+                       <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+                       <span>Meta</span>
+                   </span>`;
+            const h1Count = r.h1Count ?? 0;
+            const h1Color = h1Count === 1
+                ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                : 'bg-amber-500/15 text-amber-300 border-amber-500/30';
+
+            return `
+                <div class="max-w-[270px]">
+                    <div class="text-xs font-medium text-slate-200 truncate" title="${escapeHtml(r.seoTitle || '')}">${title}</div>
+                    <div class="mt-1 flex items-center gap-2.5 text-[11px]">
+                        ${metaIcon}
+                        <span class="px-1.5 py-0.5 rounded border font-mono text-[10px] ${h1Color}">H1: ${h1Count}</span>
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderNetworkCell(r) {
+            if (!r.resolvedIp) {
+                return '<span class="text-xs text-rose-400 font-mono">DNS Failed</span>';
+            }
+            const dnsMs = r.dnsLookupMs ?? 0;
+            const pingBadge = r.hostReachable
+                ? '<span class="text-emerald-400" title="InetAddress.isReachable() = true">Ping OK</span>'
+                : '<span class="text-slate-400" title="Host chặn ICMP hoặc không phản hồi Echo">No ICMP</span>';
+            return `
+                <div class="font-mono text-xs text-slate-200">${escapeHtml(r.resolvedIp)}</div>
+                <div class="mt-0.5 text-[10px] text-slate-400 flex items-center gap-1.5">
+                    <span>DNS: ${dnsMs}ms</span>
+                    <span class="text-slate-600">&bull;</span>
+                    ${pingBadge}
+                </div>
+            `;
+        }
+
+        function buildResultRowHtml(r, isNew = false) {
+            return `
+                <tr class="hover:bg-slate-800/40 transition ${isNew ? 'row-new' : ''}">
+                    <td class="py-3 px-4 max-w-[230px]">
+                        <a href="${escapeHtml(r.url)}" target="_blank" rel="noopener noreferrer"
+                           class="text-xs font-mono text-blue-400 hover:text-blue-300 hover:underline break-all">
+                            ${escapeHtml(r.url)}
+                        </a>
+                        ${r.errorMessage ? `<div class="text-[11px] text-rose-400 mt-0.5 truncate" title="${escapeHtml(r.errorMessage)}">${escapeHtml(r.errorMessage)}</div>` : ''}
+                    </td>
+                    <td class="py-3 px-4 whitespace-nowrap">${renderNetworkCell(r)}</td>
+                    <td class="py-3 px-4 whitespace-nowrap">
+                        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-800/90 border border-slate-700 text-xs text-slate-200 font-medium">
+                            <span class="w-1.5 h-1.5 rounded-full bg-cyan-400"></span>
+                            ${escapeHtml(r.workerName || ('Worker #' + r.workerId))}
+                        </span>
+                    </td>
+                    <td class="py-3 px-4 whitespace-nowrap">${renderHttpStatusBadge(r)}</td>
+                    <td class="py-3 px-4 whitespace-nowrap">${renderLatency(r.responseTimeMs)}</td>
+                    <td class="py-3 px-4 whitespace-nowrap">${renderSslBadge(r)}</td>
+                    <td class="py-3 px-4 whitespace-nowrap">${renderSeoScoreBadge(r)}</td>
+                    <td class="py-3 px-4">${renderSeoCell(r)}</td>
+                </tr>
+            `;
+        }
+
+        function renderFullResultsTable() {
+            const tbody = document.getElementById('resultsTableBody');
+            if (!state.activeResults || state.activeResults.length === 0) {
+                tbody.innerHTML = `
+                    <tr>
+                        <td colspan="8" class="py-12 text-center text-slate-500 text-sm">
+                            Đang chờ các RMI Worker trả kết quả trực tiếp qua SSE...
+                        </td>
+                    </tr>
+                `;
+                return;
+            }
+            tbody.innerHTML = state.activeResults.map(r => buildResultRowHtml(r, false)).join('');
+        }
+
+        function appendSingleResultRow(result) {
+            const tbody = document.getElementById('resultsTableBody');
+            if (state.activeResults.length === 1) {
+                tbody.innerHTML = buildResultRowHtml(result, true);
+            } else {
+                tbody.insertAdjacentHTML('beforeend', buildResultRowHtml(result, true));
+            }
+        }
+
+        function updateStatsAndCharts() {
+            const results = state.activeResults || [];
+            const statsEl = document.getElementById('jobStats');
+            const chartsEl = document.getElementById('chartsSection');
+
+            if (results.length === 0) {
+                statsEl.classList.add('hidden');
+                chartsEl.classList.add('hidden');
+                return;
+            }
+
+            let okCount = 0;
+            let httpErrCount = 0;
+            let sslErrCount = 0;
+            const latencies = [];
+            const seoScores = [];
+
+            for (const r of results) {
+                const cat = classifyResultStatus(r);
+                if (cat === 'OK') okCount++;
+                else if (cat === 'SSL_ERR') sslErrCount++;
+                else httpErrCount++;
+
+                if (typeof r.responseTimeMs === 'number' && r.responseTimeMs >= 0) {
+                    latencies.push(r.responseTimeMs);
+                }
+                if (typeof r.seoScore === 'number') {
+                    seoScores.push(r.seoScore);
+                }
+            }
+
+            document.getElementById('statOk').textContent = okCount;
+            document.getElementById('statHttpErr').textContent = httpErrCount;
+            document.getElementById('statSslErr').textContent = sslErrCount;
+            document.getElementById('statAvgLatency').textContent = latencies.length > 0
+                ? Math.round(latencies.reduce((a, b) => a + b, 0) / latencies.length) + ' ms'
+                : '-';
+            document.getElementById('statAvgSeo').textContent = seoScores.length > 0
+                ? Math.round(seoScores.reduce((a, b) => a + b, 0) / seoScores.length) + '/100'
+                : '-';
+
+            statsEl.classList.remove('hidden');
+            chartsEl.classList.remove('hidden');
+
+            renderLatencyBarChart(results);
+            renderStatusDoughnutChart(okCount, httpErrCount, sslErrCount);
+        }
+
+        function renderLatencyBarChart(results) {
+            const urls = [];
+            const nodes = [];
+            const latencyMap = new Map();
+
+            for (const r of results) {
+                const url = r.url || 'Unknown';
+                const node = r.workerName || ('Worker #' + r.workerId);
+                if (!urls.includes(url)) urls.push(url);
+                if (!nodes.includes(node)) nodes.push(node);
+                latencyMap.set(`${node}||${url}`, Math.max(0, Number(r.responseTimeMs || 0)));
+            }
+
+            const labels = urls.map(shortUrlLabel);
+            const datasets = nodes.map((node, idx) => ({
+                label: node,
+                data: urls.map(url => latencyMap.has(`${node}||${url}`) ? latencyMap.get(`${node}||${url}`) : null),
+                backgroundColor: NODE_COLORS[idx % NODE_COLORS.length],
+                borderRadius: 6,
+                maxBarThickness: 36
+            }));
+
+            const ctx = document.getElementById('latencyBarChart').getContext('2d');
+            if (state.latencyChart) {
+                state.latencyChart.data.labels = labels;
+                state.latencyChart.data.datasets = datasets;
+                state.latencyChart.update('none');
+                return;
+            }
+
+            state.latencyChart = new Chart(ctx, {
+                type: 'bar',
+                data: { labels, datasets },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            position: 'top',
+                            labels: { color: '#cbd5e1', font: { size: 11 }, boxWidth: 12 }
+                        },
+                        tooltip: {
+                            callbacks: {
+                                label: (item) => `${item.dataset.label}: ${item.raw} ms`
+                            }
+                        }
+                    },
+                    scales: {
+                        x: {
+                            ticks: { color: '#94a3b8', font: { size: 10 } },
+                            grid: { color: 'rgba(51, 65, 85, 0.35)' }
+                        },
+                        y: {
+                            beginAtZero: true,
+                            ticks: { color: '#94a3b8', font: { size: 10 }, callback: (v) => v + ' ms' },
+                            grid: { color: 'rgba(51, 65, 85, 0.35)' }
+                        }
+                    }
+                }
+            });
+        }
+
+        function renderStatusDoughnutChart(okCount, httpErrCount, sslErrCount) {
+            const dataValues = [okCount, httpErrCount, sslErrCount];
+            const ctx = document.getElementById('statusDoughnutChart').getContext('2d');
+
+            if (state.statusChart) {
+                state.statusChart.data.datasets[0].data = dataValues;
+                state.statusChart.update('none');
+                return;
+            }
+
+            state.statusChart = new Chart(ctx, {
+                type: 'doughnut',
+                data: {
+                    labels: ['200 OK', 'Lỗi HTTP', 'SSL Lỗi'],
+                    datasets: [{
+                        data: dataValues,
+                        backgroundColor: ['#10b981', '#f43f5e', '#f59e0b'],
+                        borderColor: '#0f172a',
+                        borderWidth: 3,
+                        hoverOffset: 6
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    cutout: '64%',
+                    plugins: {
+                        legend: {
+                            position: 'bottom',
+                            labels: { color: '#cbd5e1', font: { size: 11 }, padding: 14, boxWidth: 12 }
+                        }
+                    }
+                }
+            });
+        }
+
+        // ---------- Bootstrap ----------
+        document.getElementById('createJobForm').addEventListener('submit', handleCreateJob);
+        document.getElementById('urlsText').addEventListener('input', updateUrlLineCount);
+        document.getElementById('refreshJobsBtn').addEventListener('click', () => fetchJobs(false));
+        document.getElementById('cancelJobBtn').addEventListener('click', handleCancelActiveJob);
+        document.getElementById('exportCsvBtn').addEventListener('click', handleExportActiveJobCsv);
+
+        updateUrlLineCount();
+        initSseStream();
+        fetchWorkers();
+        fetchJobs(true);
+        setInterval(fetchWorkers, 3000);
+    </script>
+</body>
+</html>
