@@ -18,7 +18,34 @@ Hệ thống giám sát **Uptime, tầng mạng (`InetAddress` DNS/Ping), chứn
 
 ---
 
-## Bước 1: Lấy địa chỉ IP Wi-Fi của cả 2 máy
+## Chạy nhanh cả Server và Worker trên 1 máy (`localhost`)
+Nếu chỉ cần chạy test trên **1 máy tính duy nhất** (không cần mở cổng Firewall hay truyền IP LAN):
+
+1. Tạo database PostgreSQL `uptime_checker`, chạy file `database/schema.sql`, kiểm tra user/password trong `server-web/src/main/resources/application.properties`.
+2. Build dự án:
+   ```powershell
+   mvn clean package
+   ```
+3. **Terminal 1 — Chạy Server**:
+   ```powershell
+   java -jar server-web/target/server-web-1.0.0-SNAPSHOT.jar
+   ```
+   *(Có bật Discord Alert: thêm `"--discord.webhook.url=https://discord.com/api/webhooks/..."` ở cuối lệnh)*
+   Mở trình duyệt vào **`http://localhost:8080`**.
+4. **Terminal 2, 3, 4 — Mở 1 đến 3 Worker Client**:
+   ```powershell
+   java -jar worker-client/target/worker-client-1.0.0-SNAPSHOT.jar
+   ```
+   Trên từng cửa sổ Swing giữ nguyên **Server IP** `127.0.0.1`, **RMI Port** `1099`, mật khẩu `123456`, chỉ đổi:
+   - Cửa sổ 1: **Callback Port** `1101` — **Username** `worker1`
+   - Cửa sổ 2: **Callback Port** `1102` — **Username** `worker2`
+   - Cửa sổ 3: **Callback Port** `1103` — **Username** `worker3`
+
+---
+
+## Chạy trên 2 máy tính (giữ Windows Firewall BẬT)
+
+### Bước 1: Lấy địa chỉ IP Wi-Fi của cả 2 máy
 Mở PowerShell trên từng máy và gõ:
 ```powershell
 ipconfig
