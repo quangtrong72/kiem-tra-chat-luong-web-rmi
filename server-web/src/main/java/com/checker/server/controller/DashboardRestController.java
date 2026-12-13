@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
@@ -83,8 +84,11 @@ public class DashboardRestController {
     }
 
     @PostMapping("/workers/{workerId}/kick")
-    public ResponseEntity<Map<String, Object>> kickWorker(@PathVariable int workerId) {
-        boolean kicked = serverRemote.kickWorker(workerId, "Bị ngắt kết nối bởi Admin");
+    public ResponseEntity<Map<String, Object>> kickWorker(
+            @PathVariable("workerId") int workerId,
+            @RequestParam(value = "reason", required = false) String reason) {
+        String kickReason = (reason == null || reason.isBlank()) ? "Bị ngắt kết nối bởi Admin" : reason.trim();
+        boolean kicked = serverRemote.kickWorker(workerId, kickReason);
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("workerId", workerId);
         body.put("kicked", kicked);
@@ -96,18 +100,33 @@ public class DashboardRestController {
         return ResponseEntity.ok(body);
     }
 
+    @PostMapping("/workers/kick-all")
+    public ResponseEntity<Map<String, Object>> kickAllWorkers(
+            @RequestParam(value = "reason", required = false) String reason) {
+        String kickReason = (reason == null || reason.isBlank())
+                ? "Admin ngắt kết nối toàn bộ Worker"
+                : reason.trim();
+        int count = serverRemote.kickAllWorkers(kickReason);
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("kickedCount", count);
+        body.put("message", count > 0
+                ? "Đã ngắt kết nối " + count + " Worker khỏi Server."
+                : "Không có Worker nào đang online.");
+        return ResponseEntity.ok(body);
+    }
+
     @GetMapping("/jobs")
     public List<ScanJobEntity> getJobs() {
         return jobRepository.findAllByOrderByIdDesc();
     }
 
     @GetMapping("/jobs/{jobId}/results")
-    public List<ScanResultEntity> getJobResults(@PathVariable Integer jobId) {
+    public List<ScanResultEntity> getJobResults(@PathVariable("jobId") Integer jobId) {
         return resultRepository.findByJobIdOrderByIdAsc(jobId);
     }
 
     @PostMapping("/jobs/{jobId}/cancel")
-    public ResponseEntity<?> cancelJob(@PathVariable Integer jobId) {
+    public ResponseEntity<?> cancelJob(@PathVariable("jobId") Integer jobId) {
         ScanJobEntity updated = serverRemote.cancelJob(jobId);
         if (updated == null) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND)
@@ -117,7 +136,7 @@ public class DashboardRestController {
     }
 
     @GetMapping("/jobs/{jobId}/export")
-    public ResponseEntity<byte[]> exportJobCsv(@PathVariable Integer jobId) {
+    public ResponseEntity<byte[]> exportJobCsv(@PathVariable("jobId") Integer jobId) {
         List<ScanResultEntity> results = resultRepository.findByJobIdOrderByIdAsc(jobId);
 
         StringBuilder sb = new StringBuilder();

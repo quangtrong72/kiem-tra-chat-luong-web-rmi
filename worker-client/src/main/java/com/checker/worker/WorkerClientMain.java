@@ -414,6 +414,11 @@ public class WorkerClientMain extends JFrame {
             disconnectBtn.setEnabled(false);
             setFormControlsEnabled(true);
             connectBtn.setEnabled(true);
+            JOptionPane.showMessageDialog(
+                    this,
+                    "Worker đã bị ngắt kết nối từ trang Server!\nLý do: " + reason,
+                    "Bị ngắt kết nối bởi Admin",
+                    JOptionPane.WARNING_MESSAGE);
         });
     }
 
@@ -437,16 +442,17 @@ public class WorkerClientMain extends JFrame {
             this.callbackImpl = null;
             this.currentWorkerId = -1;
 
+            // Stop local scanning threads BEFORE calling logout so no duplicate results race with failover
+            cleanupCallback(cb);
+
             if (stub != null && wid > 0) {
                 try {
                     stub.logout(wid);
-                    appendLog("[OFFLINE] Đã gọi logout(workerId=" + wid + ") tới Server.");
+                    appendLog("[OFFLINE] Đã dừng quét và gọi logout(workerId=" + wid + ") tới Server.");
                 } catch (Exception ex) {
                     appendLog("[WARN] Lỗi khi gọi logout tới Server: " + ex.getMessage());
                 }
             }
-
-            cleanupCallback(cb);
 
             SwingUtilities.invokeLater(() -> {
                 statusValueLabel.setText("Chưa kết nối");

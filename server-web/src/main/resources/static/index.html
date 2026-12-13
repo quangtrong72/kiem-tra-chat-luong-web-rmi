@@ -69,10 +69,25 @@
         <!-- Online RMI Workers Bar -->
         <div class="border-t border-slate-800/70 bg-slate-900/50">
             <div class="max-w-[1680px] mx-auto px-4 sm:px-6 lg:px-8 py-3">
-                <div class="flex items-center justify-between mb-2">
-                    <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                        Online RMI Workers &amp; Telemetry (CPU / RAM &bull; cập nhật mỗi 3 giây)
-                    </span>
+                <div class="flex items-center justify-between gap-3 mb-2 flex-wrap">
+                    <div class="flex items-center gap-3">
+                        <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                            Online RMI Workers &amp; Telemetry (CPU / RAM &bull; cập nhật mỗi 3 giây)
+                        </span>
+                        <span id="workerActionToast" class="hidden text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-rose-500/15 text-rose-300 border border-rose-500/30"></span>
+                    </div>
+                    <button
+                        id="kickAllWorkersBtn"
+                        type="button"
+                        onclick="kickAllWorkers()"
+                        class="hidden inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-rose-600/20 hover:bg-rose-600 text-rose-300 hover:text-white border border-rose-500/40 text-[11px] font-semibold transition"
+                        title="Ngắt kết nối toàn bộ Worker đang online"
+                    >
+                        <svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636"/>
+                        </svg>
+                        <span>Kick tất cả</span>
+                    </button>
                 </div>
                 <div id="workersBar" class="flex flex-wrap gap-3">
                     <!-- Populated dynamically -->
@@ -196,6 +211,21 @@ https://expired.badssl.com</textarea>
 
             <!-- ==================== 3. RIGHT COLUMN: CHARTS & REAL-TIME RESULTS ==================== -->
             <section class="lg:col-span-8 xl:col-span-9 space-y-6">
+                <!-- Live Failover Alert Banner (SSE failover-event) -->
+                <div id="failoverBanner" class="hidden rounded-2xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs text-amber-200 shadow-lg shadow-amber-950/20 flex items-start justify-between gap-3">
+                    <div class="flex items-start gap-2.5">
+                        <svg class="w-4 h-4 text-amber-400 shrink-0 mt-0.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z"/>
+                        </svg>
+                        <div>
+                            <div class="font-bold text-amber-300">Tự động chuyển tải (RMI Failover)</div>
+                            <div id="failoverBannerText" class="mt-0.5 text-amber-100/90 leading-relaxed"></div>
+                        </div>
+                    </div>
+                    <button type="button" onclick="document.getElementById('failoverBanner').classList.add('hidden')"
+                            class="text-amber-300/70 hover:text-amber-200 text-xs font-semibold shrink-0">Đóng</button>
+                </div>
+
                 <div class="bg-slate-900 border border-slate-800 rounded-2xl shadow-xl shadow-black/20 overflow-hidden">
                     <!-- Job Header, Action Buttons & Progress -->
                     <div class="p-5 border-b border-slate-800 space-y-4">
@@ -438,6 +468,14 @@ https://expired.badssl.com</textarea>
             }
         }
 
+        function showWorkerToast(message) {
+            const el = document.getElementById('workerActionToast');
+            if (!el) return;
+            el.textContent = message;
+            el.classList.remove('hidden');
+            setTimeout(() => el.classList.add('hidden'), 5000);
+        }
+
         async function kickWorker(workerId, nodeName) {
             if (!confirm(`Bạn có chắc muốn ngắt kết nối Worker #${workerId} (${nodeName})?`)) {
                 return;
@@ -446,13 +484,29 @@ https://expired.badssl.com</textarea>
                 const res = await fetch(`/api/workers/${workerId}/kick`, { method: 'POST' });
                 const data = await res.json();
                 if (!res.ok) {
-                    showAlert(data.message || 'Không thể ngắt kết nối Worker.', 'error');
+                    showWorkerToast(data.message || 'Không thể ngắt kết nối Worker.');
                 } else {
-                    showAlert(data.message || `Đã kick Worker #${workerId}.`, 'success');
+                    showWorkerToast(data.message || `Đã kick Worker #${workerId}.`);
                 }
                 await fetchWorkers();
             } catch (err) {
-                showAlert('Lỗi khi gửi lệnh Kick: ' + err.message, 'error');
+                showWorkerToast('Lỗi khi gửi lệnh Kick: ' + err.message);
+            }
+        }
+
+        async function kickAllWorkers() {
+            const count = state.workers.length;
+            if (count === 0) return;
+            if (!confirm(`Bạn có chắc muốn ngắt kết nối TẤT CẢ ${count} Worker đang online?`)) {
+                return;
+            }
+            try {
+                const res = await fetch('/api/workers/kick-all', { method: 'POST' });
+                const data = await res.json();
+                showWorkerToast(data.message || 'Đã ngắt kết nối toàn bộ Worker.');
+                await fetchWorkers();
+            } catch (err) {
+                showWorkerToast('Lỗi khi Kick tất cả Worker: ' + err.message);
             }
         }
 
@@ -463,13 +517,16 @@ https://expired.badssl.com</textarea>
             const ping = document.getElementById('workerHeaderPing');
             const count = state.workers.length;
 
+            const kickAllBtn = document.getElementById('kickAllWorkersBtn');
             countText.textContent = `${count} Worker online`;
             if (count > 0) {
                 dot.className = 'relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-400';
                 ping.className = 'animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75';
+                if (kickAllBtn) kickAllBtn.classList.remove('hidden');
             } else {
                 dot.className = 'relative inline-flex rounded-full h-2.5 w-2.5 bg-amber-400';
                 ping.className = 'animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75';
+                if (kickAllBtn) kickAllBtn.classList.add('hidden');
             }
 
             if (count === 0) {
@@ -607,6 +664,22 @@ https://expired.badssl.com</textarea>
                     }
                 } catch (err) {
                     console.error('SSE job-cancelled parse error:', err);
+                }
+            });
+
+            es.addEventListener('failover-event', (event) => {
+                try {
+                    const payload = JSON.parse(event.data);
+                    const banner = document.getElementById('failoverBanner');
+                    const textEl = document.getElementById('failoverBannerText');
+                    if (banner && textEl) {
+                        textEl.textContent = payload.message || 'Đã kích hoạt Failover chuyển URL sang Worker đang hoạt động.';
+                        banner.classList.remove('hidden');
+                    }
+                    fetchWorkers();
+                    fetchJobs(false);
+                } catch (err) {
+                    console.error('SSE failover-event parse error:', err);
                 }
             });
 

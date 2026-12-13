@@ -33,6 +33,7 @@ public class WorkerCallbackImpl extends UnicastRemoteObject implements WorkerCal
     private final transient ConcurrentHashMap<Integer, List<Future<?>>> runningJobTasks =
             new ConcurrentHashMap<>();
     private final transient Set<Integer> cancelledJobs = ConcurrentHashMap.newKeySet();
+    private volatile boolean stopped = false;
 
     public WorkerCallbackImpl(
             int callbackPort,
@@ -54,6 +55,9 @@ public class WorkerCallbackImpl extends UnicastRemoteObject implements WorkerCal
 
     @Override
     public void assignUrlBatch(int jobId, List<String> urls) throws RemoteException {
+        if (stopped) {
+            return;
+        }
         if (urls == null || urls.isEmpty()) {
             log("[Callback] Nhận Job #" + jobId + " nhưng danh sách URL rỗng.");
             return;
@@ -64,17 +68,44 @@ public class WorkerCallbackImpl extends UnicastRemoteObject implements WorkerCal
         log("[Callback] Nhận Job #" + jobId + " gồm " + urlCopy.size()
                 + " URL từ Server. Bắt đầu quét song song (5 luồng, nộp ngay từng URL)...");
 
+        submitUrlsToPool(jobId, urlCopy);
+    }
+
+    @Override
+    public void assignFailoverBatch(int jobId, List<String> urls, String fromWorkerName, String reason)
+            throws RemoteException {
+        if (stopped) {
+            return;
+        }
+        if (urls == null || urls.isEmpty()) {
+            return;
+        }
+
+        cancelledJobs.remove(jobId);
+        List<String> urlCopy = new ArrayList<>(urls);
+        String source = (fromWorkerName != null && !fromWorkerName.isBlank()) ? fromWorkerName : "Worker khác";
+        String why = (reason != null && !reason.isBlank()) ? reason : "mất kết nối";
+
+        log("====================================================================");
+        log("[FAILOVER] NHẬN BÀN GIAO TỪ " + source + " (" + why + ")");
+        log("[FAILOVER] Tiếp nhận thêm " + urlCopy.size() + " URL chưa quét xong của Job #" + jobId + "!");
+        log("====================================================================");
+
+        submitUrlsToPool(jobId, urlCopy);
+    }
+
+    private void submitUrlsToPool(int jobId, List<String> urls) {
         List<Future<?>> taskFutures = runningJobTasks.computeIfAbsent(
                 jobId, k -> Collections.synchronizedList(new ArrayList<>()));
 
-        for (String url : urlCopy) {
+        for (String url : urls) {
             Future<?> future = scanExecutor.submit(() -> executeSingleUrl(jobId, url));
             taskFutures.add(future);
         }
     }
 
     private void executeSingleUrl(int jobId, String url) {
-        if (cancelledJobs.contains(jobId) || Thread.currentThread().isInterrupted()) {
+        if (stopped || cancelledJobs.contains(jobId) || Thread.currentThread().isInterrupted()) {
             return;
         }
 
@@ -82,8 +113,8 @@ public class WorkerCallbackImpl extends UnicastRemoteObject implements WorkerCal
             log("  -> [Job #" + jobId + "] Đang quét: " + url);
             UrlCheckResultDTO result = analyzerService.analyze(url);
 
-            if (cancelledJobs.contains(jobId) || Thread.currentThread().isInterrupted()) {
-                log("  [CANCEL] Bỏ qua kết quả của " + url + " vì Job #" + jobId + " đã bị hủy.");
+            if (stopped || cancelledJobs.contains(jobId) || Thread.currentThread().isInterrupted()) {
+                log("  [STOP] Bỏ qua kết quả " + url + " vì Worker đã dừng / Job #" + jobId + " bị hủy.");
                 return;
             }
 
@@ -97,8 +128,8 @@ public class WorkerCallbackImpl extends UnicastRemoteObject implements WorkerCal
                     + " | SEO=" + result.getSeoScore() + " (" + result.getSeoGrade() + ")"
                     + (result.getErrorMessage() != null ? " | Err=" + result.getErrorMessage() : ""));
         } catch (Exception ex) {
-            if (cancelledJobs.contains(jobId) || Thread.currentThread().isInterrupted()) {
-                log("  [CANCEL] Dừng quét " + url + " (Job #" + jobId + ").");
+            if (stopped || cancelledJobs.contains(jobId) || Thread.currentThread().isInterrupted()) {
+                log("  [STOP] Dừng quét " + url + " (Job #" + jobId + ").");
             } else {
                 log("[ERROR] Lỗi khi quét/nộp URL " + url + " (Job #" + jobId + "): " + ex.getMessage());
             }
@@ -139,8 +170,12 @@ public class WorkerCallbackImpl extends UnicastRemoteObject implements WorkerCal
 
     @Override
     public void disconnectByAdmin(String reason) throws RemoteException {
+        stopped = true;
         String displayReason = (reason == null || reason.isBlank()) ? "Ngắt kết nối bởi quản trị viên" : reason;
-        log("[ADMIN] Bị ngắt kết nối bởi Admin. Lý do: " + displayReason);
+        log("====================================================================");
+        log("[ADMIN KICK] BỊ NGẮT KẾT NỐI TỪ SERVER!");
+        log("[ADMIN KICK] Lý do: " + displayReason);
+        log("====================================================================");
 
         // Cancel all running tasks across all jobs
         for (Integer jobId : new ArrayList<>(runningJobTasks.keySet())) {
@@ -167,6 +202,7 @@ public class WorkerCallbackImpl extends UnicastRemoteObject implements WorkerCal
     }
 
     public void shutdown() {
+        stopped = true;
         for (List<Future<?>> futures : runningJobTasks.values()) {
             synchronized (futures) {
                 for (Future<?> f : futures) {
